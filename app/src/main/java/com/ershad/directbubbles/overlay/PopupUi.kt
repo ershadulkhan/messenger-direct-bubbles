@@ -86,6 +86,7 @@ class PopupUi(
 
     private val inboxAdapter = InboxAdapter(ctx)
     private val activityAdapter = ActivityAdapter(ctx)
+    private val callsAdapter = CallsAdapter(ctx)
     /** Instagram inbox: false = Chats tab, true = Activity tab. */
     private var showingActivity = false
     private val threadAdapter = ThreadAdapter(ctx)
@@ -156,8 +157,11 @@ class PopupUi(
         btnSend.setOnClickListener { send() }
 
         inboxList.setOnItemClickListener { _, _, position, _ ->
-            if (showingActivity) openActivity(activityAdapter.getItem(position))
-            else showThread(inboxAdapter.getItem(position).key)
+            when {
+                inboxList.adapter === callsAdapter -> showThread(callsAdapter.getItem(position).conv.key)
+                showingActivity -> openActivity(activityAdapter.getItem(position))
+                else -> showThread(inboxAdapter.getItem(position).key)
+            }
         }
         tabChats.setOnClickListener { showingActivity = false; refresh() }
         tabActivity.setOnClickListener { showingActivity = true; refresh() }
@@ -465,11 +469,21 @@ class PopupUi(
                 .filter { q.isEmpty() || it.title.lowercase().contains(q) || it.preview().lowercase().contains(q) }
             inboxTitle.text = label
             applyInboxTheme(pkg)
-            val hasActivityTab = pkg in com.ershad.directbubbles.core.NotificationParser.ACTIVITY_APPS
+            // Second tab: Instagram → Activity, WhatsApp → Calls.
+            val isCallApp = pkg in CALL_APPS
+            val hasActivityTab = pkg in com.ershad.directbubbles.core.NotificationParser.ACTIVITY_APPS || isCallApp
             if (!hasActivityTab) showingActivity = false
             inboxTabs.visibility = if (hasActivityTab) View.VISIBLE else View.GONE
             val empty: Boolean
-            if (showingActivity) {
+            if (showingActivity && isCallApp) {
+                val calls = ChatStore.callsFor(pkg)
+                if (inboxList.adapter !== callsAdapter) inboxList.adapter = callsAdapter
+                callsAdapter.setData(calls)
+                empty = calls.isEmpty()
+                inboxEmpty.text = "No $label calls yet.\nCalls you get on $label appear here."
+                tabClear.visibility = View.GONE
+                Prefs.setCallsSeen(ctx, pkg, System.currentTimeMillis())
+            } else if (showingActivity) {
                 val acts = ChatStore.activityFor(pkg)
                 if (inboxList.adapter !== activityAdapter) inboxList.adapter = activityAdapter
                 activityAdapter.setData(acts)
@@ -486,8 +500,10 @@ class PopupUi(
             }
             if (hasActivityTab) {
                 styleTab(tabChats, !showingActivity)
-                val n = ChatStore.unreadActivity(pkg)
-                tabActivity.text = if (n > 0 && !showingActivity) "Activity · $n" else "Activity"
+                val second = if (isCallApp) "Calls" else "Activity"
+                val n = if (isCallApp) ChatStore.callsFor(pkg).count { it.missed && it.m.time > Prefs.callsSeen(ctx, pkg) }
+                else ChatStore.unreadActivity(pkg)
+                tabActivity.text = if (n > 0 && !showingActivity) "$second · $n" else second
                 styleTab(tabActivity, showingActivity)
             }
             inboxEmpty.visibility = if (empty) View.VISIBLE else View.GONE
@@ -525,6 +541,7 @@ class PopupUi(
         inboxTheme = t
         inboxAdapter.theme = t
         activityAdapter.theme = t
+        callsAdapter.theme = t
         inboxContainer.background = GradientDrawable().apply { setColor(t.chatBg) }
         inboxList.setBackgroundColor(t.chatBg)
         val on = Themes.onColor(t.chatBg)
@@ -577,6 +594,9 @@ class PopupUi(
     }
 
     companion object {
+        /** Apps whose inbox has a "Calls" tab next to "Chats". */
+        val CALL_APPS = setOf("com.whatsapp", "com.whatsapp.w4b")
+
         /** App inbox bubbles closed by dragging them to the X (kept while the app runs). */
         private val hiddenPlatforms = HashSet<String>()
 
@@ -824,6 +844,7 @@ class PopupUi(
         ChatStore.get(key)?.active = true   // opening a chat gives it a chat head (like Messenger)
         // Thaw the app while you type, so the reply is delivered the moment you press send.
         ChatStore.get(key)?.let { com.ershad.directbubbles.core.AppWaker.wake(ctx, it.pkg) }
+        ChatStore.get(key)?.let { BubbleNotificationListener.backfillPhotos(it) }
         inboxContainer.visibility = View.GONE
         threadContainer.visibility = View.VISIBLE
         if (switching) {

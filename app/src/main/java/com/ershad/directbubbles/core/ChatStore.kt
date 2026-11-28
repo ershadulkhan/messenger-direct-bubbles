@@ -39,6 +39,8 @@ object ChatStore {
         /** True when the app gave no exact timestamp (plain notifications): use looser duplicate checks. */
         val loose: Boolean,
         val kind: Int = ChatMessage.KIND_TEXT,
+        /** content:// link to a photo in this message (WhatsApp photos), if any. */
+        val imageUri: android.net.Uri? = null,
     )
 
     /** Everything one notification tells us about one conversation. */
@@ -118,6 +120,8 @@ object ChatStore {
             b0.key = b.key
             return 0
         }
+        // A notification with only my own messages and no name can only update a chat we already have.
+        if (b.title.isBlank() && resolve(b) == null) return 0
         val c = resolve(b) ?: Conversation(b.key, b.pkg, b.title).also {
             it.ids.add(b.key)
             convs[b.key] = it
@@ -195,6 +199,7 @@ object ChatStore {
             c.messages.sortBy { it.time }
             touch(c)
         }
+        for (it in b.items) if (it.imageUri != null && !it.outgoing) fetchImage(c, it)
         while (c.messages.size > MAX_MESSAGES) c.messages.removeAt(0)
         while (c.seen.size > MAX_SEEN) c.seen.remove(c.seen.first())
         if (added > 0) c.active = true
@@ -231,6 +236,18 @@ object ChatStore {
     fun attachActions(b: Batch) {
         val c = resolve(b) ?: return
         attach(c, b)
+        updateAvatar(c, b.avatar)
+    }
+
+    /** Keeps the profile picture in sync with the app's notification (saved only when it changed). */
+    private fun updateAvatar(c: Conversation, newAvatar: Bitmap?) {
+        if (newAvatar == null) return
+        val old = c.avatar
+        if (old == null || !old.sameAs(newAvatar)) {
+            c.avatar = newAvatar
+            saveAvatar(c.key, newAvatar)
+            notifyChanged()
+        }
     }
 
     // ---------------- one chat per person ----------------
@@ -394,6 +411,95 @@ object ChatStore {
             any = true
         }
         if (any) notifyChanged()
+    }
+
+    // ---------------- photo previews ----------------
+
+    private val fetching = HashSet<String>()
+
+    /** Photos in a notification that is still live (e.g. after Direct Bubbles restarted): save their previews. */
+    fun backfillImages(b: Batch) {
+        if (b.items.none { it.imageUri != null }) return
+        val c = find(b) ?: return
+        for (it in b.items) if (it.imageUri != null && !it.outgoing) fetchImage(c, it)
+    }
+
+    private fun imgName(convKey: String, sig: String) = "i_" + id(convKey) + "_" + Integer.toHexString(sig.hashCode()) + ".jpg"
+
+    /**
+     * Copies a small preview of the photo into the app's own storage, so it still shows after the app's
+     * notification (and its permission to read the photo) is gone. Runs off the main thread.
+     */
+    private fun fetchImage(c: Conversation, it: Item) {
+        val ctx = app ?: return
+        val uri = it.imageUri ?: return
+        val m = c.messages.lastOrNull { m ->
+            !m.outgoing && m.image == null && m.text == it.text && abs(m.time - it.time) < 1_500L
+        } ?: run { Log.w(TAG, "photo preview: no matching message in ${c.title}"); return }
+        val name = imgName(c.key, it.sig)
+        val file = File(dir(), name)
+        if (file.exists()) {
+            m.image = name
+            touch(c)
+            notifyChanged()
+            return
+        }
+        if (!fetching.add(name)) return
+        io.execute {
+            val ok = try {
+                saveScaled(ctx, uri, file)
+            } catch (t: Throwable) {
+                Log.w(TAG, "photo preview not readable: ${t.javaClass.simpleName}: ${t.message}")
+                false
+            }
+            main.post {
+                fetching.remove(name)
+                Log.w(TAG, "photo preview ${if (ok) "saved" else "failed"} for ${c.title}")
+                if (ok) {
+                    m.image = name
+                    touch(c)
+                    notifyChanged()
+                }
+            }
+        }
+    }
+
+    private fun saveScaled(ctx: Context, uri: android.net.Uri, out: File): Boolean {
+        val cr = ctx.contentResolver
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        val opened = cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds); true }
+        if (opened != true) { Log.w(TAG, "photo preview: no stream for $uri"); return false }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) { Log.w(TAG, "photo preview: not an image"); return false }
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 720) sample *= 2
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        val bmp = cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return false
+        FileOutputStream(out).use { bmp.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+        return true
+    }
+
+    fun imageFile(name: String): File? = app?.let { File(dir(), name) }
+
+    // ---------------- calls (WhatsApp "Calls" tab) ----------------
+
+    class CallEntry(val conv: Conversation, val m: ChatMessage, var count: Int = 1) {
+        val missed get() = m.text.startsWith("Missed")
+        val video get() = m.text.contains("video", true)
+    }
+
+    /** Every call of [pkg], newest first; calls in a row from the same person with the same result are grouped. */
+    fun callsFor(pkg: String): List<CallEntry> {
+        val all = ArrayList<CallEntry>()
+        for (c in convs.values) if (c.pkg == pkg) for (m in c.messages) if (m.kind == ChatMessage.KIND_CALL) all.add(CallEntry(c, m))
+        all.sortByDescending { it.m.time }
+        val out = ArrayList<CallEntry>()
+        for (e in all) {
+            val last = out.lastOrNull()
+            if (last != null && last.conv === e.conv && last.missed == e.missed && last.video == e.video &&
+                TimeFmt.sameDay(last.m.time, e.m.time)
+            ) last.count++ else out.add(e)
+        }
+        return out
     }
 
     // ---------------- deleted chats (start fresh) ----------------
@@ -579,9 +685,12 @@ object ChatStore {
         if (app == null) return
         val a = avatarFile(key)
         val c = convFile(key)
+        val photos = "i_" + id(key) + "_"
+        val d = dir()
         io.execute {
             a.delete()
             c.delete()
+            d.listFiles()?.forEach { if (it.name.startsWith(photos)) it.delete() }
         }
     }
 
@@ -645,14 +754,14 @@ object ChatStore {
             for (j in 0 until ms.length()) {
                 val m = ms.getJSONObject(j)
                 val st = m.optInt("st")
-                c.messages.add(
-                    ChatMessage(
-                        m.getString("t"), m.getLong("ts"), m.optBoolean("o"),
-                        if (m.has("s")) m.getString("s") else null,
-                        if (st == ChatMessage.STATUS_FAILED) st else ChatMessage.STATUS_OK,
-                        m.optInt("k", ChatMessage.KIND_TEXT)
-                    )
+                val msg = ChatMessage(
+                    m.getString("t"), m.getLong("ts"), m.optBoolean("o"),
+                    if (m.has("s")) m.getString("s") else null,
+                    if (st == ChatMessage.STATUS_FAILED) st else ChatMessage.STATUS_OK,
+                    m.optInt("k", ChatMessage.KIND_TEXT)
                 )
+                if (m.has("img")) msg.image = m.getString("img")
+                c.messages.add(msg)
             }
         }
         o.optJSONArray("seen")?.let { s -> for (j in 0 until s.length()) c.seen.add(s.getString(j)) }
@@ -667,6 +776,7 @@ object ChatStore {
             val o = JSONObject().put("t", m.text).put("ts", m.time).put("o", m.outgoing).put("st", m.status)
             if (m.sender != null) o.put("s", m.sender)
             if (m.kind != ChatMessage.KIND_TEXT) o.put("k", m.kind)
+            if (m.image != null) o.put("img", m.image)
             ms.put(o)
         }
         return JSONObject()

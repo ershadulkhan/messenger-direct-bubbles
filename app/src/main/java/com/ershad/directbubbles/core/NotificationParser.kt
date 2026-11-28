@@ -68,9 +68,6 @@ object NotificationParser {
     /** "Family (5 messages)" -> "Family" */
     private val COUNT_SUFFIX = Regex("\\s*\\(\\d+[^)]*\\)$")
 
-    /** Avatars are re-read at most every 30 min per chat (saves CPU on busy group chats). */
-    private val avatarCheckedAt = HashMap<String, Long>()
-    private const val AVATAR_REFRESH_MS = 30 * 60_000L
 
     fun isNoise(s: String): Boolean {
         val t = s.trim()
@@ -109,6 +106,8 @@ object NotificationParser {
         val items = ArrayList<ChatStore.Item>()
         var isGroup = false
         val title: String?
+        /** 1-to-1 chat notification that holds only MY messages (Instagram re-posts it after I reply). */
+        var onlyMine = false
         var personIcon: Icon? = null
 
         val msgs = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
@@ -123,8 +122,17 @@ object NotificationParser {
             for (p in msgs) {
                 val b = p as? Bundle ?: continue
                 var text = b.getCharSequence("text")?.toString()?.trim().orEmpty()
+                // A photo (WhatsApp etc.): the message carries a content:// link to the picture.
+                val mime = b.getString("type")
+                @Suppress("DEPRECATION")
+                val dataUri = b.getParcelable<android.net.Uri>("uri")
+                val imageUri = if (dataUri != null && mime != null && mime.startsWith("image/")) dataUri else null
                 if (text.isEmpty()) {
-                    if (b.getString("type") != null) text = "📎 Attachment" else continue
+                    text = when {
+                        imageUri != null -> "📷 Photo"
+                        mime != null -> "📎 Attachment"
+                        else -> continue
+                    }
                 }
                 val time = b.getLong("time", sbn.postTime)
                 val person = b.getParcelable<Person>("sender_person")
@@ -140,12 +148,16 @@ object NotificationParser {
                 items.add(
                     ChatStore.Item(
                         "$time|${senderName ?: "me"}|${text.hashCode()}", text, time, outgoing,
-                        if (isGroup && !outgoing) senderName else null, false
+                        if (isGroup && !outgoing) senderName else null, false,
+                        imageUri = imageUri,
                     )
                 )
             }
             val convTitle = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()
             title = (if (isGroup) convTitle else null) ?: firstSender ?: convTitle ?: plainTitle
+            // Instagram then titles the notification with MY name: never rename the chat (or take its
+            // picture) from it; the person is still found by the conversation id.
+            if (!isGroup && firstSender == null) onlyMine = true
         } else {
             if (reply == null && !own) {
                 // Not a DM. Instagram's other notifications go to its Activity tab.
@@ -168,28 +180,25 @@ object NotificationParser {
             // Only my own messages (the app echoing a reply): still refresh the live reply button.
             if (items.isEmpty()) return null
         }
-        val cleanTitle = title?.replace(COUNT_SUFFIX, "")?.trim()
-        if (cleanTitle.isNullOrEmpty()) return null
+        val cleanTitle = if (onlyMine) "" else title?.replace(COUNT_SUFFIX, "")?.trim()
+        if (cleanTitle.isNullOrEmpty() && (onlyMine.not() || n.shortcutId.isNullOrBlank())) return null
 
-        val idPart = n.shortcutId?.takeIf { it.isNotBlank() } ?: cleanTitle
+        val idPart = n.shortcutId?.takeIf { it.isNotBlank() } ?: cleanTitle!!
         val key = "$pkg|$idPart"
 
-        // Profile picture: re-read only when missing or every 30 minutes.
-        var avatar: Bitmap? = null
-        val now = System.currentTimeMillis()
-        val haveAvatar = ChatStore.get(key)?.avatar != null
-        val last = avatarCheckedAt[key] ?: 0L
-        if (!haveAvatar || now - last > AVATAR_REFRESH_MS) {
-            avatarCheckedAt[key] = now
-            val icon: Icon? = if (isGroup) (n.getLargeIcon() ?: personIcon) else (personIcon ?: n.getLargeIcon())
-            var bmp: Bitmap? = icon?.let { loadIcon(ctx, it) }
-            if (bmp == null) bmp = extras.get(Notification.EXTRA_LARGE_ICON) as? Bitmap
-            avatar = bmp?.let { Avatars.circle(it) }
-        }
+        // Profile picture: read from EVERY notification, so a new profile picture shows up as soon as
+        // the app's notification has it (the store only saves it when it actually changed).
+        val first: Icon? = if (isGroup) (n.getLargeIcon() ?: personIcon) else (personIcon ?: n.getLargeIcon())
+        val second: Icon? = if (isGroup) personIcon else n.getLargeIcon()
+        var bmp: Bitmap? = first?.let { loadIcon(ctx, it) }
+        if (bmp == null && second != null && second !== first) bmp = loadIcon(ctx, second)
+        @Suppress("DEPRECATION")
+        if (bmp == null) bmp = extras.get(Notification.EXTRA_LARGE_ICON) as? Bitmap
+        val avatar: Bitmap? = if (onlyMine) null else bmp?.let { Avatars.circle(it) }
 
         return Parsed.Chat(
             ChatStore.Batch(
-                key, pkg, cleanTitle, isGroup, own, avatar, items, reply, n.contentIntent,
+                key, pkg, cleanTitle ?: "", isGroup, own, avatar, items, reply, n.contentIntent,
                 findMarkReadAction(n), sbn.key
             )
         )

@@ -49,6 +49,23 @@
             android:contentDescription="@null"
             android:scaleType="centerCrop" />
 
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+        <!-- Photo preview (WhatsApp photos), shown above the message bubble. -->
+        <ImageView
+            android:id="@+id/msg_image"
+            android:layout_width="200dp"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="3dp"
+            android:adjustViewBounds="true"
+            android:contentDescription="Photo"
+            android:maxHeight="260dp"
+            android:scaleType="centerCrop"
+            android:visibility="gone" />
+
         <com.ershad.directbubbles.overlay.MessageBubbleLayout
             android:id="@+id/msg_bubble"
             android:layout_width="wrap_content"
@@ -75,5 +92,6 @@
                 android:textColor="@color/text_primary"
                 android:textSize="11sp" />
         </com.ershad.directbubbles.overlay.MessageBubbleLayout>
+        </LinearLayout>
     </LinearLayout>
 </LinearLayout>

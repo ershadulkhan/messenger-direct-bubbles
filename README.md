@@ -45,6 +45,12 @@ Dark mode uses true **AMOLED black** by default.
 
 **Read it in Instagram/WhatsApp = read here too:** when you open a chat in the Instagram or WhatsApp app (or tap its notification), that app clears the chat's notification, and Direct Bubbles clears that chat's unread count. (If you swipe a notification away without opening it, the count stays, unless *Clear unread badge with notification* is on.)
 
+**WhatsApp Chats / Calls:** the WhatsApp inbox has two pills, *Chats* and *Calls*. Calls also show inside each chat; the Calls tab lists them like WhatsApp does (name, missed in red, how many in a row, Today/Yesterday and time, voice or video).
+
+**Photo previews:** when someone sends you a photo on WhatsApp, a preview shows above the message in the chat. Direct Bubbles keeps a small copy in its own storage, so it stays after the notification is gone.
+
+**Profile pictures stay current:** every new notification updates the person's picture, so a changed profile picture shows up straight away.
+
 **Delete a chat:** in the inbox, swipe a chat to the left (or hold it and swipe left). The chat, all its messages and its notification are removed from Direct Bubbles (not from Instagram/WhatsApp). When that person writes again, the chat starts fresh with only the new message.
 
 ## Privacy & battery

@@ -107,6 +107,13 @@ object Prefs {
         sp(c).edit().putBoolean("call_vibrate", on).apply()
     }
 
+    /** When the Calls tab of [pkg] was last opened (missed calls after it are counted on the tab). */
+    fun callsSeen(c: Context, pkg: String): Long = sp(c).getLong("calls_seen_$pkg", 0L)
+
+    fun setCallsSeen(c: Context, pkg: String, t: Long) {
+        sp(c).edit().putLong("calls_seen_$pkg", t).apply()
+    }
+
     /** Wake the app (open its chat underneath the bubble) when a reply gets stuck. Off unless you turn it on. */
     fun wakeApp(c: Context, pkg: String): Boolean = sp(c).getBoolean("wake_app_$pkg", false)
 

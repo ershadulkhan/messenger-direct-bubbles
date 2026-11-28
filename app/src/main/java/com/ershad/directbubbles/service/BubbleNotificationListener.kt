@@ -32,6 +32,7 @@ class BubbleNotificationListener : NotificationListenerService() {
                 if (!isWanted(sbn.packageName)) continue
                 val p = NotificationParser.parse(this, sbn) as? Parsed.Chat ?: continue
                 ChatStore.attachActions(p.batch)
+                ChatStore.backfillImages(p.batch)
             }
         } catch (t: Throwable) {
             Log.w(TAG, "reattach failed", t)
@@ -200,6 +201,20 @@ class BubbleNotificationListener : NotificationListenerService() {
                 out
             } catch (t: Throwable) {
                 emptyList()
+            }
+        }
+
+        /** Saves previews of photos that are in [conv]'s live notifications (when a chat is opened). */
+        fun backfillPhotos(conv: Conversation) {
+            val l = instance ?: return
+            try {
+                for (sbn in l.activeNotifications ?: emptyArray()) {
+                    if (sbn.packageName != conv.pkg) continue
+                    val p = NotificationParser.parse(l, sbn) as? Parsed.Chat ?: continue
+                    ChatStore.backfillImages(p.batch)
+                }
+            } catch (t: Throwable) {
+                Log.w(TAG, "photo backfill failed", t)
             }
         }
 

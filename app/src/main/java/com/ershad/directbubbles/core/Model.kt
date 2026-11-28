@@ -21,6 +21,8 @@ class ChatMessage(
     var confirmedAt: Long = 0L
     var route: String = ""
     /** How many times it was re-sent automatically because the app woke up / was woken. */
+    /** Saved preview of a photo in this message (file name in the chats folder), or null. */
+    var image: String? = null
     var autoResends: Int = 0
     var woke: Boolean = false
 

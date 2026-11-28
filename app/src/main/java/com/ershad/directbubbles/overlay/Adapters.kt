@@ -175,6 +175,20 @@ class ThreadAdapter(private val ctx: Context) : BaseAdapter() {
                 else -> status.visibility = View.GONE
             }
         } else {
+            // Photo preview above the bubble.
+            val iv = v.findViewById<ImageView>(R.id.msg_image)
+            val photo = m.image?.let { PhotoCache.get(it) }
+            if (photo != null) {
+                iv.setImageBitmap(photo)
+                iv.visibility = View.VISIBLE
+                if (iv.outlineProvider !is RoundedOutline) {
+                    iv.outlineProvider = RoundedOutline(14 * ctx.resources.displayMetrics.density)
+                    iv.clipToOutline = true
+                }
+            } else {
+                iv.setImageDrawable(null)
+                iv.visibility = View.GONE
+            }
             val c = conv
             val group = c?.isGroup == true
             val lastOfRun = next == null || next.outgoing || next.sender != m.sender
@@ -227,6 +241,74 @@ class ActivityAdapter(private val ctx: Context) : BaseAdapter() {
             v.findViewById<TextView>(R.id.act_time).setTextColor(Themes.subtleOn(t.chatBg))
         }
         v.findViewById<View>(R.id.act_dot).visibility = if (a.unread) View.VISIBLE else View.GONE
+        return v
+    }
+}
+
+
+/** Rounded corners for photo previews. */
+class RoundedOutline(private val radius: Float) : android.view.ViewOutlineProvider() {
+    override fun getOutline(view: View, outline: android.graphics.Outline) {
+        outline.setRoundRect(0, 0, view.width, view.height, radius)
+    }
+}
+
+/** Small in-memory cache of saved photo previews. */
+object PhotoCache {
+    private val cache = object : android.util.LruCache<String, android.graphics.Bitmap>(12 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: android.graphics.Bitmap) = value.byteCount
+    }
+
+    fun get(name: String): android.graphics.Bitmap? {
+        cache.get(name)?.let { return it }
+        val f = com.ershad.directbubbles.core.ChatStore.imageFile(name) ?: return null
+        if (!f.exists()) return null
+        val b = android.graphics.BitmapFactory.decodeFile(f.path) ?: return null
+        cache.put(name, b)
+        return b
+    }
+}
+
+/** WhatsApp "Calls" tab: like WhatsApp's own Calls list (name, arrow, when, voice/video). */
+class CallsAdapter(private val ctx: Context) : BaseAdapter() {
+    private var items: List<com.ershad.directbubbles.core.ChatStore.CallEntry> = emptyList()
+    var theme: ChatTheme? = null
+
+    fun setData(list: List<com.ershad.directbubbles.core.ChatStore.CallEntry>) {
+        items = list
+        notifyDataSetChanged()
+    }
+
+    override fun getCount(): Int = items.size
+    override fun getItem(position: Int) = items[position]
+    override fun getItemId(position: Int): Long = position.toLong()
+
+    override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+        val v = convertView ?: LayoutInflater.from(ctx).inflate(R.layout.item_activity, parent, false)
+        val e = items[position]
+        v.findViewById<ImageView>(R.id.act_avatar).setImageBitmap(Avatars.forConv(e.conv))
+        val red = 0xFFE5484D.toInt()
+        val green = 0xFF1FAF6A.toInt()
+        val title = v.findViewById<TextView>(R.id.act_title)
+        title.text = if (e.count > 1) "${e.conv.title} (${e.count})" else e.conv.title
+        title.setTypeface(null, Typeface.NORMAL)
+        val text = v.findViewById<TextView>(R.id.act_text)
+        val whenText = "${TimeFmt.day(e.m.time)}, ${TimeFmt.time(ctx, e.m.time)}"
+        val kind = if (e.missed) (if (e.video) "Missed video call" else "Missed voice call") else (if (e.video) "Video call" else "Voice call")
+        val sb = android.text.SpannableStringBuilder("↙  ").append(whenText).append("  ·  ").append(kind)
+        sb.setSpan(android.text.style.ForegroundColorSpan(if (e.missed) red else green), 0, 1, 0)
+        text.text = sb
+        val icon = v.findViewById<TextView>(R.id.act_time)
+        icon.text = if (e.video) "📹" else "📞"
+        icon.textSize = 18f
+        val t = theme
+        if (t != null) {
+            title.setTextColor(if (e.missed) red else Themes.onColor(t.chatBg))
+            text.setTextColor(Themes.subtleOn(t.chatBg))
+        } else {
+            title.setTextColor(if (e.missed) red else ctx.getColor(R.color.text_primary))
+        }
+        v.findViewById<View>(R.id.act_dot).visibility = View.GONE
         return v
     }
 }
