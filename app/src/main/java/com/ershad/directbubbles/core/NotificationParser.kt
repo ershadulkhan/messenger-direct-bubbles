@@ -217,7 +217,17 @@ object NotificationParser {
         }
         CALLING_YOU.find(callText)?.let { person = it.groupValues[1] }
         person = person.replace(COUNT_SUFFIX, "").trim()
-        if (person.isEmpty() || person.equals("WhatsApp", true) || person.equals("Instagram", true)) return null
+        // Android 12+ call notifications (CallStyle) name the caller in android.callPerson, and the
+        // title can be empty, the app's name, or the call text itself.
+        if (person.isEmpty() || person.equals("WhatsApp", true) || person.equals("Instagram", true) || CALL_TEXT.containsMatchIn(person)) {
+            @Suppress("DEPRECATION")
+            val caller = n.extras?.getParcelable<Person>("android.callPerson")?.name?.toString()?.trim()
+            if (!caller.isNullOrEmpty()) person = caller
+        }
+        if (person.isEmpty() || person.equals("WhatsApp", true) || person.equals("Instagram", true) || CALL_TEXT.containsMatchIn(person)) {
+            android.util.Log.w("NotificationParser", "call notification without a caller name: pkg=$pkg title='$title' text='$text' cat=${n.category}")
+            return null
+        }
         val lower = (callText + " " + title).lowercase()
         val video = lower.contains("video")
         val missed = lower.contains("missed") || lower.contains("unanswered") || n.category == "missed_call"

@@ -110,9 +110,14 @@ class BubbleNotificationListener : NotificationListenerService() {
             "call|${c.label}|${c.time / 60_000L}", c.label, c.time, false, null, false,
             com.ershad.directbubbles.core.ChatMessage.KIND_CALL
         )
-        ChatStore.ingest(
-            ChatStore.Batch(key, c.pkg, c.person, false, false, null, listOf(item), null, c.content, null, null)
-        )
+        val batch = ChatStore.Batch(key, c.pkg, c.person, false, false, null, listOf(item), null, c.content, null, null)
+        // A new incoming (voice or video) or missed call: show the chat head and its preview, like a message.
+        val added = ChatStore.ingest(batch)
+        Log.w(TAG, "call ${c.label} from ${c.person}: added=$added bubbles=${Prefs.bubblesOn(this)}")
+        if (added > 0) {
+            OverlayController.init(this)
+            OverlayController.onNewMessages(batch.key)
+        }
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?, rankingMap: RankingMap?, reason: Int) {
@@ -130,13 +135,17 @@ class BubbleNotificationListener : NotificationListenerService() {
             if (reason == REASON_APP_CANCEL || reason == REASON_APP_CANCEL_ALL) ChatStore.confirmRecentReplies(c)
             // You opened this chat in Instagram/WhatsApp (the app clears the chat's notification when you read
             // it, or you tapped the notification): it is read there, so clear the unread count here too.
-            if (openedApp && sbn.packageName != packageName) ChatStore.markRead(c)
+            if (openedApp && sbn.packageName != packageName) {
+                Log.w(TAG, "${c.title}: notification cleared by the app (reason $reason) -> read")
+                ChatStore.markRead(c)
+            }
             if (c.notifKeys.isNotEmpty()) return   // the chat still has another live notification
             // "Clear unread badge with notification": also when you swipe the notification away.
             if (Prefs.clearUnreadWithNotif(this)) ChatStore.markRead(c)
             // "Close ChatHeads on app launch": the app cleared its own notification (you opened it)
             // or you tapped the notification -> close that person's chat head.
             if (Prefs.closeOnAppLaunch(this) && openedApp) {
+                Log.w(TAG, "${c.title}: closing chat head (Close ChatHeads on app launch, reason $reason)")
                 OverlayController.closeChat(c.key, clearNotifications = false)
             }
         } catch (t: Throwable) {

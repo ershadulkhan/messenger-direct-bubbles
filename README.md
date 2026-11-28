@@ -47,6 +47,8 @@ Dark mode uses true **AMOLED black** by default.
 
 **WhatsApp Chats / Calls:** the WhatsApp inbox has two pills, *Chats* and *Calls*. Calls also show inside each chat; the Calls tab lists them like WhatsApp does (name, missed in red, how many in a row, Today/Yesterday and time, voice or video).
 
+**Calls pop the bubble:** an incoming or missed WhatsApp/Instagram call (voice or video) shows the person's chat head and preview, like a message.
+
 **Photo previews:** when someone sends you a photo on WhatsApp, a preview shows above the message in the chat. Direct Bubbles keeps a small copy in its own storage, so it stays after the notification is gone.
 
 **Profile pictures stay current:** every new notification updates the person's picture, so a changed profile picture shows up straight away.

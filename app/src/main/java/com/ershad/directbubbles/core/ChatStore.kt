@@ -111,7 +111,7 @@ object ChatStore {
         c.dirty = true
     }
 
-    /** Adds what a notification contains. Returns how many NEW incoming text messages were added. */
+    /** Adds what a notification contains. Returns how many NEW incoming messages or calls were added. */
     fun ingest(b0: Batch): Int {
         // A chat you deleted starts fresh: anything the app re-sends from before the deletion is ignored.
         val cut = deletedAt(b0)
@@ -180,11 +180,13 @@ object ChatStore {
                         val old = c.messages[idx]
                         c.messages[idx] = ChatMessage(it.text, old.time, false, null, ChatMessage.STATUS_OK, ChatMessage.KIND_CALL)
                         c.unread++
+                        added++   // the call became a missed call: show the chat head again
                     }
                     continue
                 }
                 c.messages.add(ChatMessage(it.text, it.time, false, null, ChatMessage.STATUS_OK, ChatMessage.KIND_CALL))
                 if (it.text.startsWith("Missed")) c.unread++
+                added++   // an incoming or missed call pops the chat head, like a message
             } else {
                 val window = if (it.loose) 10 * 60_000L else 1_500L
                 val dup = recent.any { m -> !m.outgoing && m.text == it.text && m.sender == it.sender && abs(m.time - it.time) < window }
