@@ -123,6 +123,23 @@ class BubbleNotificationListener : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification?, rankingMap: RankingMap?, reason: Int) {
         if (sbn == null) return
         ForceVibrate.callEnd(sbn.key)   // a ringing call was answered / declined / missed
+        // A missed-call notification cleared by WhatsApp/Instagram (you saw the call there) or tapped:
+        // the missed calls are seen, so the "Calls · n" count in the bubble clears too.
+        val byApp = reason == REASON_CLICK || reason == REASON_APP_CANCEL || reason == REASON_APP_CANCEL_ALL
+        if (byApp && sbn.packageName != packageName && isWanted(sbn.packageName)) {
+            try {
+                val call = NotificationParser.parse(this, sbn) as? Parsed.Call
+                if (call != null && call.label.startsWith("Missed")) {
+                    Log.w(TAG, "missed calls seen in ${sbn.packageName} (reason $reason)")
+                    Prefs.setCallsSeen(this, sbn.packageName, System.currentTimeMillis())
+                    ChatStore.findByTitle(call.pkg, call.person)?.let { ChatStore.markRead(it) }
+                    ChatStore.notifyChanged()
+                    return
+                }
+            } catch (t: Throwable) {
+                Log.w(TAG, "call removal handling failed", t)
+            }
+        }
         try {
             // Which chat was it? Normally known from the notification key; if Direct Bubbles was restarted
             // since the notification arrived, work it out from the removed notification itself.

@@ -163,8 +163,8 @@ class PopupUi(
                 else -> showThread(inboxAdapter.getItem(position).key)
             }
         }
-        tabChats.setOnClickListener { showingActivity = false; refresh() }
-        tabActivity.setOnClickListener { showingActivity = true; refresh() }
+        tabChats.setOnClickListener { if (showingActivity) { showingActivity = false; searchBox.setText("") }; refresh() }
+        tabActivity.setOnClickListener { if (!showingActivity) { showingActivity = true; searchBox.setText("") }; refresh() }
         tabClear.setOnClickListener { currentInboxPkg?.let { ChatStore.clearActivity(it) } }
         setupSwipeToDelete()
 
@@ -476,19 +476,21 @@ class PopupUi(
             inboxTabs.visibility = if (hasActivityTab) View.VISIBLE else View.GONE
             val empty: Boolean
             if (showingActivity && isCallApp) {
-                val calls = ChatStore.callsFor(pkg)
+                val calls = ChatStore.callsFor(pkg).filter { q.isEmpty() || ChatStore.normalize(it.conv.title).contains(ChatStore.normalize(q)) || it.m.text.lowercase().contains(q) }
                 if (inboxList.adapter !== callsAdapter) inboxList.adapter = callsAdapter
                 callsAdapter.setData(calls)
                 empty = calls.isEmpty()
-                inboxEmpty.text = "No $label calls yet.\nCalls you get on $label appear here."
+                inboxEmpty.text = if (q.isNotEmpty()) "No calls match \"$q\"" else "No $label calls yet.\nCalls you get on $label appear here."
                 tabClear.visibility = View.GONE
                 Prefs.setCallsSeen(ctx, pkg, System.currentTimeMillis())
             } else if (showingActivity) {
-                val acts = ChatStore.activityFor(pkg)
+                val acts = ChatStore.activityFor(pkg).filter {
+                    q.isEmpty() || ChatStore.normalize(it.title).contains(ChatStore.normalize(q)) || it.text.lowercase().contains(q)
+                }
                 if (inboxList.adapter !== activityAdapter) inboxList.adapter = activityAdapter
                 activityAdapter.setData(acts)
                 empty = acts.isEmpty()
-                inboxEmpty.text = "No $label activity yet.\nNew instants, stories, follows and follow requests appear here."
+                inboxEmpty.text = if (q.isNotEmpty()) "No activity matches \"$q\"" else "No $label activity yet.\nNew instants, stories, follows and follow requests appear here."
                 tabClear.visibility = if (empty) View.GONE else View.VISIBLE
                 ChatStore.markActivityRead(pkg)
             } else {
@@ -559,9 +561,14 @@ class PopupUi(
         val onPill = Themes.onColor(pillColor)
         searchBox.setTextColor(onPill)
         searchBox.setHintTextColor(Themes.subtleOn(pillColor))
-        searchBox.hint = if (whatsapp) "Ask Meta AI or Search" else "Search"
+        searchBox.hint = when {
+            showingActivity && pkg in CALL_APPS -> "Search calls"
+            showingActivity -> "Search activity"
+            whatsapp -> "Ask Meta AI or Search"
+            else -> "Search"
+        }
         searchIcon.imageTintList = android.content.res.ColorStateList.valueOf(Themes.subtleOn(pillColor))
-        inboxSearch.visibility = if (showingActivity) View.GONE else View.VISIBLE
+        inboxSearch.visibility = View.VISIBLE   // Chats, Activity and Calls can all be searched
         inboxAdapter.notifyDataSetChanged()
         activityAdapter.notifyDataSetChanged()
     }

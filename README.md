@@ -49,6 +49,8 @@ Dark mode uses true **AMOLED black** by default.
 
 **Calls pop the bubble:** an incoming or missed WhatsApp/Instagram call (voice or video) shows the person's chat head and preview, like a message.
 
+**Search everywhere:** the search bar also works on Instagram's *Activity* tab and WhatsApp's *Calls* tab (search by name or text). When you see a missed call in WhatsApp/Instagram itself (the app clears its missed-call notification), the *Calls* count in Direct Bubbles clears too.
+
 **Photo previews:** when someone sends you a photo on WhatsApp, a preview shows above the message in the chat. Direct Bubbles keeps a small copy in its own storage, so it stays after the notification is gone.
 
 **Profile pictures stay current:** every new notification updates the person's picture, so a changed profile picture shows up straight away.
