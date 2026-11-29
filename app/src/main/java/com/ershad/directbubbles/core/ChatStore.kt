@@ -241,6 +241,12 @@ object ChatStore {
         updateAvatar(c, b.avatar)
     }
 
+    /** A call notification's caller picture for a chat we already have (by name). */
+    fun updateCallerAvatar(pkg: String, person: String, avatar: Bitmap?) {
+        val c = findByTitle(pkg, person) ?: return
+        updateAvatar(c, avatar)
+    }
+
     /** Keeps the profile picture in sync with the app's notification (saved only when it changed). */
     private fun updateAvatar(c: Conversation, newAvatar: Bitmap?) {
         if (newAvatar == null) return

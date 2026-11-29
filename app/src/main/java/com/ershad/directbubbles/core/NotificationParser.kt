@@ -27,6 +27,8 @@ sealed class Parsed {
         val shortcutId: String?,
         val sbnKey: String,
         val content: PendingIntent?,
+        /** The caller's profile picture from the call notification (null if it has none). */
+        val avatar: Bitmap? = null,
     ) : Parsed()
 
     /** A non-DM app notification (Instagram: new instants, follows, follow requests...). */
@@ -96,7 +98,7 @@ object NotificationParser {
         val callish = cat == Notification.CATEGORY_CALL || cat == "missed_call" ||
             (!hasMessages && (CALL_TEXT.containsMatchIn(plainText) || CALL_TEXT.containsMatchIn(plainTitle)))
         if (callish && !own) {
-            return parseCall(pkg, plainTitle, plainText, sbn, n)
+            return parseCall(ctx, pkg, plainTitle, plainText, sbn, n)
         }
 
         if (n.flags and (Notification.FLAG_ONGOING_EVENT or Notification.FLAG_FOREGROUND_SERVICE) != 0) return null
@@ -204,7 +206,7 @@ object NotificationParser {
         )
     }
 
-    private fun parseCall(pkg: String, title: String, text: String, sbn: StatusBarNotification, n: Notification): Parsed? {
+    private fun parseCall(ctx: Context, pkg: String, title: String, text: String, sbn: StatusBarNotification, n: Notification): Parsed? {
         val titleIsCall = CALL_TEXT.containsMatchIn(title)
         val callText: String
         var person: String
@@ -237,7 +239,12 @@ object NotificationParser {
             video -> "Video call"
             else -> "Audio call"
         }
-        return Parsed.Call(pkg, person, label, sbn.postTime, n.shortcutId, sbn.key, n.contentIntent)
+        // Caller's picture: the call notification's large icon (WhatsApp missed/ringing calls), or the
+        // caller Person's icon (Android 12+ call style). Keeps a call-only chat's picture current too.
+        @Suppress("DEPRECATION")
+        val callerIcon: Icon? = n.getLargeIcon() ?: n.extras?.getParcelable<Person>("android.callPerson")?.icon
+        val avatar = callerIcon?.let { loadIcon(ctx, it) }?.let { Avatars.circle(it) }
+        return Parsed.Call(pkg, person, label, sbn.postTime, n.shortcutId, sbn.key, n.contentIntent, avatar)
     }
 
     private fun loadIcon(ctx: Context, icon: Icon): Bitmap? = try {

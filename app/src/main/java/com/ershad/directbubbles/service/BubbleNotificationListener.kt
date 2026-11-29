@@ -30,7 +30,9 @@ class BubbleNotificationListener : NotificationListenerService() {
         try {
             for (sbn in activeNotifications ?: emptyArray()) {
                 if (!isWanted(sbn.packageName)) continue
-                val p = NotificationParser.parse(this, sbn) as? Parsed.Chat ?: continue
+                val parsed = NotificationParser.parse(this, sbn)
+                if (parsed is Parsed.Call) ChatStore.updateCallerAvatar(parsed.pkg, parsed.person, parsed.avatar)
+                val p = parsed as? Parsed.Chat ?: continue
                 ChatStore.attachActions(p.batch)
                 ChatStore.backfillImages(p.batch)
             }
@@ -110,7 +112,7 @@ class BubbleNotificationListener : NotificationListenerService() {
             "call|${c.label}|${c.time / 60_000L}", c.label, c.time, false, null, false,
             com.ershad.directbubbles.core.ChatMessage.KIND_CALL
         )
-        val batch = ChatStore.Batch(key, c.pkg, c.person, false, false, null, listOf(item), null, c.content, null, null)
+        val batch = ChatStore.Batch(key, c.pkg, c.person, false, false, c.avatar, listOf(item), null, c.content, null, null)
         // A new incoming (voice or video) or missed call: show the chat head and its preview, like a message.
         val added = ChatStore.ingest(batch)
         Log.w(TAG, "call ${c.label} from ${c.person}: added=$added bubbles=${Prefs.bubblesOn(this)}")
