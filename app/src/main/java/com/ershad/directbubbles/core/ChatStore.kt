@@ -342,6 +342,17 @@ object ChatStore {
         notifyChanged()
     }
 
+    /** Chats made by older versions from an answered call's "Tap to return to call" notification. */
+    private fun removeNotAPersonChats() {
+        val bad = convs.values.filter { !it.isGroup && NotificationParser.isNotAPerson(it.title) }
+        for (c in bad) {
+            Log.w(TAG, "removing chat that is not a person: ${c.title}")
+            convs.remove(c.key)
+            deleteFiles(c.key)
+        }
+        if (bad.isNotEmpty()) notifyChanged()
+    }
+
     /** Past conversations: joins chats of the same person that were saved separately by older versions. */
     private fun mergeDuplicates() {
         val groups = convs.values.filter { !it.isGroup && !it.simulated && normalize(it.title).isNotEmpty() }
@@ -733,6 +744,7 @@ object ChatStore {
                 if (af.exists()) c.avatar = BitmapFactory.decodeFile(af.path)
             }
             mergeDuplicates()
+            removeNotAPersonChats()
             loadTombs()
             val af = activityFile()
             if (af.baseFile.exists()) {

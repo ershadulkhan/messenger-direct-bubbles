@@ -67,6 +67,19 @@ object NotificationParser {
     )
     private val CALLING_YOU = Regex("^(.*?)\\s+is calling you", RegexOption.IGNORE_CASE)
 
+    /**
+     * Texts that call notifications show in place of a name while a call is in progress
+     * ("Tap to return to call", "Ongoing voice call", "Calling…"). They are never a person.
+     */
+    private val NOT_A_PERSON = Regex(
+        "^(tap (here )?to (return|go back) to (the )?call|return to (the )?call|ongoing (voice |video |audio )?call|" +
+            "(voice|video|audio) call in progress|call in progress|on (a )?call|in call|calling|ringing|connecting|" +
+            "reconnecting|call ended|instagram|whatsapp|whatsapp business|messenger)\\s*[.…]*$",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun isNotAPerson(name: String): Boolean = NOT_A_PERSON.containsMatchIn(name.trim())
+
     /** "Family (5 messages)" -> "Family" */
     private val COUNT_SUFFIX = Regex("\\s*\\(\\d+[^)]*\\)$")
 
@@ -221,12 +234,18 @@ object NotificationParser {
         person = person.replace(COUNT_SUFFIX, "").trim()
         // Android 12+ call notifications (CallStyle) name the caller in android.callPerson, and the
         // title can be empty, the app's name, or the call text itself.
-        if (person.isEmpty() || person.equals("WhatsApp", true) || person.equals("Instagram", true) || CALL_TEXT.containsMatchIn(person)) {
+        // Instagram's call notification: title "Instagram", text = the caller's name.
+        if ((person.isEmpty() || isNotAPerson(person)) && text.isNotBlank() && !isNotAPerson(text) && !CALL_TEXT.containsMatchIn(text)) {
+            person = text.replace(COUNT_SUFFIX, "").trim()
+        }
+        if (person.isEmpty() || isNotAPerson(person) || CALL_TEXT.containsMatchIn(person)) {
             @Suppress("DEPRECATION")
             val caller = n.extras?.getParcelable<Person>("android.callPerson")?.name?.toString()?.trim()
             if (!caller.isNullOrEmpty()) person = caller
         }
-        if (person.isEmpty() || person.equals("WhatsApp", true) || person.equals("Instagram", true) || CALL_TEXT.containsMatchIn(person)) {
+        // An answered call ("Tap to return to call") that does not name the caller belongs to the call
+        // that is already in that person's chat: never make a separate chat for it.
+        if (person.isEmpty() || isNotAPerson(person) || CALL_TEXT.containsMatchIn(person)) {
             android.util.Log.w("NotificationParser", "call notification without a caller name: pkg=$pkg title='$title' text='$text' cat=${n.category}")
             return null
         }
